@@ -117,7 +117,7 @@ function parseJsonLike(text) {
     ...commandTailKeys,
     'name', 'arguments', 'description', 'command', 'prompt',
     'file_path', 'content', 'path', 'encoding', 'mode', 'after_seconds',
-    'target', 'by', 'value', 'type', 'url', 'selector', 'index', 'limit',
+    'target', 'by', 'value', 'type', 'url', 'selector', 'index', 'offset', 'limit',
   ])
   const markdownEscapedPunctuation = new Set('\\\\!"#$%&\'()*+,-./:;<=>?@[]^_`{|}~')
   const decodeLooseEscape = (esc) => markdownEscapedPunctuation.has(esc) ? esc : `\\${esc}`
