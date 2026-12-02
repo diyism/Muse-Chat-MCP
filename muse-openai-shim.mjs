@@ -117,7 +117,7 @@ function parseJsonLike(text) {
     ...commandTailKeys,
     'name', 'arguments', 'description', 'command', 'prompt',
     'file_path', 'content', 'path', 'encoding', 'mode', 'after_seconds',
-    'target', 'by', 'value', 'type', 'url', 'selector', 'index',
+    'target', 'by', 'value', 'type', 'url', 'selector', 'index', 'limit',
   ])
   const markdownEscapedPunctuation = new Set('\\\\!"#$%&\'()*+,-./:;<=>?@[]^_`{|}~')
   const decodeLooseEscape = (esc) => markdownEscapedPunctuation.has(esc) ? esc : `\\${esc}`
@@ -144,6 +144,9 @@ function parseJsonLike(text) {
     while (/\s/.test(text[after] || '')) after++
     if (after >= text.length) return true
     if (text[after] !== ',') return false
+    // A string may be the last field of one tool call followed by the next
+    // array element: `"path":"..."}},{"name":"grep"...}`.
+    if (/^\s*\{\s*"name"\s*:/.test(text.slice(after + 1))) return true
     const following = followingArgumentKey(after + 1)
     return following && argumentTailKeys.has(following)
   }
@@ -473,13 +476,21 @@ async function handleChat(req, res, body) {
         const argChars = calls?.map((c) => `${c.function.name}:${c.function.arguments.length}`).join(',') || '-'
         log(`tool parse stream replyChars=${(r.reply || '').length} parsedCalls=${calls?.length || 0} argChars=${argChars}`)
         if (calls && calls.length) {
-          const deltas = calls.map((c, i) => ({
-            index: i, id: c.id, type: 'function',
-            function: { name: c.function.name, arguments: c.function.arguments },
-          }))
-          const toolChunk = chunk(id, model, created, { tool_calls: deltas })
-          log(`tool emit stream payloadChars=${toolChunk.length}`)
-          write(toolChunk)
+          // Emit one tool-call delta per SSE event. This is still OpenAI-
+          // compatible and is more reliable for consumers that do not merge
+          // several entries from one delta.tool_calls array.
+          let emittedChars = 0
+          for (const [i, c] of calls.entries()) {
+            const toolChunk = chunk(id, model, created, {
+              tool_calls: [{
+                index: i, id: c.id, type: 'function',
+                function: { name: c.function.name, arguments: c.function.arguments },
+              }],
+            })
+            emittedChars += toolChunk.length
+            write(toolChunk)
+          }
+          log(`tool emit stream calls=${calls.length} payloadChars=${emittedChars}`)
           finishReason = 'tool_calls'
         } else {
           const s = r.reply || ''
